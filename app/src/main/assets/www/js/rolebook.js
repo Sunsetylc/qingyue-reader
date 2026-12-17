@@ -12,7 +12,7 @@
  * 存储：localStorage，键 nr.rolebook.<bookId>，随书隔离，删书不影响别书。
  */
 
-import { MALE_POOL, FEMALE_POOL, stableHash } from './roles.js?v=1.64';
+import { MALE_POOL, FEMALE_POOL, stableHash } from './roles.js?v=1.65';
 
 const KEY = (bid) => 'nr.rolebook.' + (bid || '_default');
 const MAX_CHARS = 200;          // 防御：异常文本可能产生大量伪角色，超过就不再新建
@@ -167,7 +167,13 @@ export class RoleBook {
       : ((opt.malePool && opt.malePool.length) ? opt.malePool : MALE_POOL);
 
     // 手动指定过的：原样保留，不参与自动分配
-    if (c.fx && c.v) return c.v;
+    // 但必须服从「用户屏蔽音色」的白名单：被屏蔽的音色（不在启用池内）不能再返回，
+    // 否则在别的书/上次会话里固定过的音色会绕过屏蔽（pruneBlockedVoices 只清当前书）。
+    if (c.fx && c.v) {
+      if (pool.includes(baseOf(c.v))) return c.v;
+      c.v = '';
+      c.fx = false;
+    }
 
     if (c.v) {
       if (pool.includes(baseOf(c.v))) return c.v;   // 性别没变，沿用

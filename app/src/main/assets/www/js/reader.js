@@ -2,12 +2,12 @@
  * reader.js — 阅读器核心：章节渲染、进度记录与恢复、目录跳转、朗读联动
  */
 
-import { db, newId } from './db.js?v=1.64';
-import { settings, saveSettings } from './settings.js?v=1.64';
-import { splitSentences } from './parser.js?v=1.64';
-import { Speaker } from './tts.js?v=1.64';
-import { buildVoices } from './roles.js?v=1.64';
-import { roleBookOf } from './rolebook.js?v=1.64';
+import { db, newId } from './db.js?v=1.65';
+import { settings, saveSettings } from './settings.js?v=1.65';
+import { splitSentences } from './parser.js?v=1.65';
+import { Speaker } from './tts.js?v=1.65';
+import { buildVoices } from './roles.js?v=1.65';
+import { roleBookOf } from './rolebook.js?v=1.65';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -129,7 +129,7 @@ export const reader = {
       if (Date.now() < (this._navLockUntil || 0)) return;    // 换章/回位进行中不重复触发
       if (this.chapterIndex <= 0) { this.toast('已经是第一章'); return; }
       this.toast('回到上一章末尾');
-      this.noteUserNav(this.chapterIndex - 1);
+      this.noteUserNav(this.chapterIndex - 1, true);
       this.loadChapter(this.chapterIndex - 1, { toEnd: true });
     }, { passive: true });
 
@@ -315,8 +315,10 @@ export const reader = {
     let nav = null;
     try { nav = JSON.parse(localStorage.getItem('nr.nav.' + book.id) || 'null'); } catch (e) {}
     if (nav && Date.now() - (nav.ts || 0) < 10 * 60 * 1000) {
-      this._diagPush('按主动跳章标记取第' + ((nav.chapterIndex | 0) + 1) + '章');
-      return { chapterIndex: Math.max(0, nav.chapterIndex | 0), blockIndex: 0, ratio: 0 };
+      // 往回跨章（回到上一章末尾）时标记带 end:1，重进也要落在章末而不是章首
+      const end = !!nav.end;
+      this._diagPush('按主动跳章标记取第' + ((nav.chapterIndex | 0) + 1) + '章' + (end ? '末尾' : '开头'));
+      return { chapterIndex: Math.max(0, nav.chapterIndex | 0), blockIndex: 0, ratio: end ? 1 : 0 };
     }
 
     const ahead = (a, b) => {
@@ -1243,7 +1245,7 @@ export const reader = {
     this.cancelRestore();
     if (p < 0) {
       if (this.chapterIndex > 0) {
-        this.noteUserNav(this.chapterIndex - 1);
+        this.noteUserNav(this.chapterIndex - 1, true);
         this.loadChapter(this.chapterIndex - 1, { toEnd: true });
       } else this.toast('已经是第一章');
       return;
@@ -1449,14 +1451,16 @@ export const reader = {
    * 用户主动跳章（目录、上一章/下一章、重置进度）：记一个标记，
    * 下次进书以它为准——「取更靠后的记录」这条规则不能把用户自己往回读的意图顶掉。
    */
-  noteUserNav(targetChapter) {
+  noteUserNav(targetChapter, toEnd) {
     this._userNavAt = Date.now();
     this._posNavAt = Date.now();
     this._navSeq = (this._navSeq || 0) + 1;
     // 只认明确的章号：没有目标章就不写标记，免得把「当前章」记成一次跳转
     if (!(targetChapter >= 0)) return;
     try {
-      localStorage.setItem(this.navKey(), JSON.stringify({ chapterIndex: targetChapter | 0, ts: Date.now() }));
+      localStorage.setItem(this.navKey(), JSON.stringify({
+        chapterIndex: targetChapter | 0, ts: Date.now(), ...(toEnd ? { end: 1 } : {}),
+      }));
     } catch (e) {}
   },
 
