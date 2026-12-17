@@ -2,17 +2,17 @@
  * app.js — 主控制器：书架、导入、目录、设置、听书面板、路由
  */
 
-import { db, newId, storageInfo } from './db.js?v=1.66';
-import { settings, saveSettings } from './settings.js?v=1.66';
-import { parseFile } from './parser.js?v=1.66';
-import { reader } from './reader.js?v=1.66';
-import { pdfview } from './pdfview.js?v=1.66';
-import { ttsSupported, isNativeApp } from './tts.js?v=1.66';
-import { roleLabel, MALE_POOL, FEMALE_POOL } from './roles.js?v=1.66';
-import { baseOf, pitchOf, slotOf, PITCH_STEPS } from './rolebook.js?v=1.66';
+import { db, newId, storageInfo } from './db.js?v=1.67';
+import { settings, saveSettings } from './settings.js?v=1.67';
+import { parseFile } from './parser.js?v=1.67';
+import { reader } from './reader.js?v=1.67';
+import { pdfview } from './pdfview.js?v=1.67';
+import { ttsSupported, isNativeApp } from './tts.js?v=1.67';
+import { roleLabel, MALE_POOL, FEMALE_POOL, FEMALE_DIALECT_POOL } from './roles.js?v=1.67';
+import { baseOf, pitchOf, slotOf, PITCH_STEPS } from './rolebook.js?v=1.67';
 
 const $ = id => document.getElementById(id);
-/** 角色音色池里 7 个普通话音色的显示名（原生音色目录不可用时兜底） */
+/** 角色音色池的显示名（原生音色目录不可用时兜底：7 个普通话 + 4 个方言/台湾/粤语） */
 const VOICE_LABELS = {
   'edge:zh-CN-YunxiNeural': '云希',
   'edge:zh-CN-YunjianNeural': '云健',
@@ -21,6 +21,10 @@ const VOICE_LABELS = {
   'edge:zh-CN-XiaoyiNeural': '晓伊',
   'edge:zh-CN-XiaoxuanNeural': '晓萱',
   'edge:zh-CN-XiaoxiaoNeural': '晓晓',
+  'edge:zh-CN-liaoning-XiaobeiNeural': '晓北',
+  'edge:zh-CN-shaanxi-XiaoniNeural': '晓妮',
+  'edge:zh-TW-HsiaoChenNeural': '晓臻',
+  'edge:zh-HK-HiuMaanNeural': '晓曼',
 };
 const GRADS = [
   'linear-gradient(135deg,#8fa5ff,#4a63d9)',
@@ -875,7 +879,8 @@ const app = {
 
   /**
    * 参与多角色朗读的音色勾选区。
-   * 7 个普通话音色按男女分组，点一下切换「启用/屏蔽」。旁白音色不在此列。
+   * 男声 4 个 + 女声 7 个（3 个普通话 + 4 个方言/台湾/粤语，方言默认关闭、可勾选启用）。
+   * 点一下切换「启用/屏蔽」；旁白音色不在此列。
    * 每组至少保留 1 个，避免把某性别全屏蔽后该性别角色无音色可用。
    */
   renderVoicePool() {
@@ -884,6 +889,7 @@ const app = {
     if (settings.multiRole === false) { box.hidden = true; return; }
     box.hidden = false;
     const rp = settings.rolePool;
+    const allFemale = FEMALE_POOL.concat(FEMALE_DIALECT_POOL);
     const enabled = {
       male: rp && Array.isArray(rp.male) ? rp.male : MALE_POOL.slice(),
       female: rp && Array.isArray(rp.female) ? rp.female : FEMALE_POOL.slice(),
@@ -900,7 +906,9 @@ const app = {
       el.dataset.label = genderName;
       el.innerHTML = '<div class="pool-chips">' + ids.map(id => {
         const on = enabled[key].includes(id);
-        return `<button class="pool-chip ${on ? '' : 'off'}" data-pool="${key}" data-id="${escapeHtml(id)}">` +
+        const hit = list.find(v => v.id === id);
+        const desc = hit && hit.desc ? ` title="${escapeHtml(hit.desc)}"` : '';
+        return `<button class="pool-chip ${on ? '' : 'off'}" data-pool="${key}" data-id="${escapeHtml(id)}"${desc}>` +
           `<b>${escapeHtml(label(id))}</b><span class="pool-x">${on ? '✓' : '×'}</span></button>`;
       }).join('') + '</div>';
       el.querySelectorAll('[data-pool]').forEach(btn => {
@@ -908,11 +916,11 @@ const app = {
       });
     };
     group('male', MALE_POOL, '男声 · 对白里的男性角色');
-    group('female', FEMALE_POOL, '女声 · 对白里的女性角色');
-    const blocked = (MALE_POOL.length - enabled.male.length) + (FEMALE_POOL.length - enabled.female.length);
+    group('female', allFemale, '女声 · 对白里的女性角色（晓北/晓妮/晓臻/晓曼 为方言/台湾/粤语，默认关闭）');
+    const blocked = (MALE_POOL.length + allFemale.length) - (enabled.male.length + enabled.female.length);
     const tip = $('pool-tip');
     if (tip) tip.textContent = blocked
-      ? `已屏蔽 ${blocked} 个音色；被屏蔽的原有角色会在重排后换用池内音色`
+      ? `已关闭 ${blocked} 个音色（方言/台湾/粤语默认关闭，点一下即可启用）；被屏蔽的角色会换用池内音色`
       : '全部音色参与朗读；取消勾选可屏蔽不喜欢的音色';
   },
 
@@ -929,7 +937,7 @@ const app = {
       if (arr.length <= 1) { this.toast('每组至少保留 1 个音色'); return; }
       arr.splice(at, 1);
     } else {
-      const full = gender === 'male' ? MALE_POOL : FEMALE_POOL;
+      const full = gender === 'male' ? MALE_POOL : FEMALE_POOL.concat(FEMALE_DIALECT_POOL);
       // 按默认顺序插回，保证勾选区顺序稳定
       cur[gender] = full.filter(x => x === id || arr.includes(x));
     }
@@ -940,17 +948,19 @@ const app = {
     this.renderRoles();   // 内部会一并刷新音色勾选区
     this.restartForVoices();
     const on = cur[gender].includes(id);
-    this.toast(`${on ? '已启用' : '已屏蔽'}「${VOICE_LABELS[id] || id}」`);
+    const hit = this.voiceCatalog().find(v => v.id === id);
+    const nm = (hit && hit.name) || VOICE_LABELS[id] || id;
+    this.toast(`${on ? '已启用' : '已屏蔽'}「${nm}」`);
   },
 
   /** 清理被屏蔽音色在角色档案/手动覆盖里的残留，避免旧分配压过新池 */
   pruneBlockedVoices(pool) {
     const allowed = new Set((pool.male || []).concat(pool.female || []));
-    const mandarinPool = new Set(MALE_POOL.concat(FEMALE_POOL));
-    // 只清理「原本属于 7 个普通话音色、但被屏蔽」的分配；用户在别处指定的方言音色不碰
+    const managedPool = new Set(MALE_POOL.concat(FEMALE_POOL, FEMALE_DIALECT_POOL));
+    // 只清理「音色池内（含可选方言）、但当前被屏蔽」的分配；用户手动指定的池外音色不碰
     const isBlocked = v => {
       const b = baseOf(v);
-      return mandarinPool.has(b) && !allowed.has(b);
+      return managedPool.has(b) && !allowed.has(b);
     };
     const bk = reader.roleBook();
     if (bk) {
@@ -1013,8 +1023,10 @@ const app = {
     if (tip) {
       tip.hidden = false;
       let t = '点角色换下一个音色（含音高变体），改完立即生效；整本书同一角色始终同一个声音';
-      if (roles.filter(r => r.gender === 'f').length > 3) {
-        t += '。女性角色多于 3 个时会用同一音色的不同音高区分';
+      const rpNow = settings.rolePool;
+      const fPoolNow = (rpNow && Array.isArray(rpNow.female) && rpNow.female.length) ? rpNow.female : FEMALE_POOL;
+      if (roles.filter(r => r.gender === 'f').length > fPoolNow.length) {
+        t += `。女性角色多于 ${fPoolNow.length} 个时会用同一音色的不同音高区分`;
       }
       tip.textContent = t;
     }

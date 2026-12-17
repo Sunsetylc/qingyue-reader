@@ -12,7 +12,7 @@
  * 存储：localStorage，键 nr.rolebook.<bookId>，随书隔离，删书不影响别书。
  */
 
-import { MALE_POOL, FEMALE_POOL, stableHash } from './roles.js?v=1.66';
+import { MALE_POOL, FEMALE_POOL, stableHash } from './roles.js?v=1.67';
 
 const KEY = (bid) => 'nr.rolebook.' + (bid || '_default');
 const MAX_CHARS = 200;          // 防御：异常文本可能产生大量伪角色，超过就不再新建

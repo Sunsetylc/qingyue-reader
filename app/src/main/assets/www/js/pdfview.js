@@ -9,7 +9,7 @@
  * 代价：不能改字号/主题，不能全文搜索。可读性优先于可定制性。
  */
 
-import { db } from './db.js?v=1.66';
+import { db } from './db.js?v=1.67';
 
 const $ = id => document.getElementById(id);
 

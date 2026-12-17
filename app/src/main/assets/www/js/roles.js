@@ -19,24 +19,34 @@ export const MALE_POOL = [
   'edge:zh-CN-YunxiaNeural',
 ];
 
-/** 女声池：Edge 免费接口能用的普通话女声，实测共 3 个 */
+/** 女声池：默认参与自动分配的 3 个普通话女声 */
 export const FEMALE_POOL = [
   'edge:zh-CN-XiaoyiNeural',     // 晓伊 · 甜美少女
   'edge:zh-CN-XiaoxuanNeural',   // 晓萱 · 清亮（不在官方清单，实测可用）
   'edge:zh-CN-XiaoxiaoNeural',   // 晓晓 · 温柔（默认旁白，被旁白占用时自动让位）
 ];
 
+/**
+ * 女声扩展池（方言/台湾腔/粤语）：只能由用户在听书面板里勾选启用，默认不参与分配。
+ * 不放进 FEMALE_POOL 的原因：自动分配会随机把小说角色分到方言音色（突然说陕西话/粤语）。
+ * App 音色表（NativeTTS.VOICE_TABLE）里列出的另外 4 个在线女声就是这 4 个。
+ */
+export const FEMALE_DIALECT_POOL = [
+  'edge:zh-CN-liaoning-XiaobeiNeural',  // 晓北 · 东北女声
+  'edge:zh-CN-shaanxi-XiaoniNeural',    // 晓妮 · 陕西女声
+  'edge:zh-TW-HsiaoChenNeural',         // 晓臻 · 台湾腔女声
+  'edge:zh-HK-HiuMaanNeural',           // 晓曼 · 粤语女声
+];
+
 /*
- * 为什么池里没有「晓北（东北）/ 晓妮（陕西）/ 晓臻（台湾）/ 晓曼（粤语）」：
- * Edge readaloud 接口的 zh-CN 音色一共只有 6 个 —— 2 女 Xiao(xiao|yi) + 4 男 Yun(xi|jian|yang|xia)，
- * 全部是标准普通话。方言与台湾腔、粤语属于 zh-CN-liaoning / zh-CN-shaanxi / zh-TW / zh-HK，
- * 拿它们凑数会让小说里的女性角色突然说一口陕西话，出戏程度远大于「两个配角共用音色」。
- *
- * 晓萱（XiaoxuanNeural）是额外捡到的：它不在 voices/list 清单里，但实测服务端能正常合成
- * （见 test/probe_voices.py）。Azure 上还有 Xiaohan / Xiaomeng / Xiaomo / Xiaoqiu / Xiaorui /
+ * 说明：
+ * Edge readaloud 接口的标准普通话女声物理上限是 3 个（晓晓/晓伊 + 实测可用的晓萱），
+ * 男声 4 个（云希/云健/云扬/云夏），这 7 个是默认池。
+ * 方言与台湾腔、粤语属于 zh-CN-liaoning / zh-CN-shaanxi / zh-TW / zh-HK，
+ * 已列在 FEMALE_DIALECT_POOL 供用户手动勾选，默认关闭，不参与自动分配。
+ * Azure 上还有 Xiaohan / Xiaomeng / Xiaomo / Xiaoqiu / Xiaorui /
  * Xiaoyan / Xiaoyou / Xiaozhen 以及全部 Multilingual 系列，实测均返回 NoAudioReceived，用不了。
- * 结论：普通话女声的物理上限是 3 个，女性角色超过 3 个必然复用，这是接口限制。
- * 想要方言腔调，请由用户在听书面板里手动给某个角色指定（那里保留了全部音色）。
+ * 结论：默认普通话女声 3 个，女性角色超过 3 个会靠音高变体复用，这是接口限制。
  */
 
 const MAX_ROLES = 8;          // 一章最多区分这么多角色，多余的复用音色池
