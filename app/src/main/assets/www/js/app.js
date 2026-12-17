@@ -2,14 +2,14 @@
  * app.js — 主控制器：书架、导入、目录、设置、听书面板、路由
  */
 
-import { db, newId, storageInfo } from './db.js?v=1.63';
-import { settings, saveSettings } from './settings.js?v=1.63';
-import { parseFile } from './parser.js?v=1.63';
-import { reader } from './reader.js?v=1.63';
-import { pdfview } from './pdfview.js?v=1.63';
-import { ttsSupported, isNativeApp } from './tts.js?v=1.63';
-import { roleLabel, MALE_POOL, FEMALE_POOL } from './roles.js?v=1.63';
-import { baseOf, pitchOf, slotOf, PITCH_STEPS } from './rolebook.js?v=1.63';
+import { db, newId, storageInfo } from './db.js?v=1.64';
+import { settings, saveSettings } from './settings.js?v=1.64';
+import { parseFile } from './parser.js?v=1.64';
+import { reader } from './reader.js?v=1.64';
+import { pdfview } from './pdfview.js?v=1.64';
+import { ttsSupported, isNativeApp } from './tts.js?v=1.64';
+import { roleLabel, MALE_POOL, FEMALE_POOL } from './roles.js?v=1.64';
+import { baseOf, pitchOf, slotOf, PITCH_STEPS } from './rolebook.js?v=1.64';
 
 const $ = id => document.getElementById(id);
 /** 角色音色池里 7 个普通话音色的显示名（原生音色目录不可用时兜底） */

@@ -2,12 +2,12 @@
  * reader.js — 阅读器核心：章节渲染、进度记录与恢复、目录跳转、朗读联动
  */
 
-import { db, newId } from './db.js?v=1.63';
-import { settings, saveSettings } from './settings.js?v=1.63';
-import { splitSentences } from './parser.js?v=1.63';
-import { Speaker } from './tts.js?v=1.63';
-import { buildVoices } from './roles.js?v=1.63';
-import { roleBookOf } from './rolebook.js?v=1.63';
+import { db, newId } from './db.js?v=1.64';
+import { settings, saveSettings } from './settings.js?v=1.64';
+import { splitSentences } from './parser.js?v=1.64';
+import { Speaker } from './tts.js?v=1.64';
+import { buildVoices } from './roles.js?v=1.64';
+import { roleBookOf } from './rolebook.js?v=1.64';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -108,6 +108,29 @@ export const reader = {
       if (dt > 700 || Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
       this._swipedAt = Date.now();
       this.goPage(this.page + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+
+    // 滚动模式：在章节顶部继续往回拉（下拉越界）→ 回到上一章末尾。
+    // 与翻页模式第 1 页往回翻（goPage(-1)）行为一致，两种读法的跨章回退手感统一。
+    // 起点和终点都要求在顶部附近：正常回读（中途往回滚）不会被误判成换章。
+    let ry = 0, rx = 0, rt = 0, rtop = 0;
+    this.el.scroll.addEventListener('touchstart', e => {
+      if (settings.scrollMode === 'page' || e.touches.length !== 1) { rt = 0; return; }
+      const t = e.touches[0];
+      rx = t.clientX; ry = t.clientY; rtop = this.el.scroll.scrollTop; rt = Date.now();
+    }, { passive: true });
+    this.el.scroll.addEventListener('touchend', e => {
+      if (settings.scrollMode === 'page' || !rt) return;
+      const t = e.changedTouches[0];
+      const dy = t.clientY - ry, dx = t.clientX - rx, dt = Date.now() - rt;
+      rt = 0;
+      if (rtop > 4 || this.el.scroll.scrollTop > 4) return;   // 起点/终点都须在顶部
+      if (dt > 1500 || dy < 70 || Math.abs(dx) > Math.abs(dy)) return; // 竖向为主、够长的下拉；时间只作异常过滤
+      if (Date.now() < (this._navLockUntil || 0)) return;    // 换章/回位进行中不重复触发
+      if (this.chapterIndex <= 0) { this.toast('已经是第一章'); return; }
+      this.toast('回到上一章末尾');
+      this.noteUserNav(this.chapterIndex - 1);
+      this.loadChapter(this.chapterIndex - 1, { toEnd: true });
     }, { passive: true });
 
     // 手势标记：只有「真正的手指滚动」才允许改写阅读位置。
@@ -1218,10 +1241,18 @@ export const reader = {
     if (Date.now() < (this._navLockUntil || 0)) return;
     // 用户/代码主动翻页：不再自动按住旧位置，也取消还没跑完的回位重试
     this.cancelRestore();
-    if (p < 0) { if (this.chapterIndex > 0) this.loadChapter(this.chapterIndex - 1, { toEnd: true }); return; }
+    if (p < 0) {
+      if (this.chapterIndex > 0) {
+        this.noteUserNav(this.chapterIndex - 1);
+        this.loadChapter(this.chapterIndex - 1, { toEnd: true });
+      } else this.toast('已经是第一章');
+      return;
+    }
     if (p >= this.pages) {
-      if (this.chapterIndex + 1 < this.titles.length) this.loadChapter(this.chapterIndex + 1, { toTop: true });
-      else this.toast('已经是最后一章');
+      if (this.chapterIndex + 1 < this.titles.length) {
+        this.noteUserNav(this.chapterIndex + 1);
+        this.loadChapter(this.chapterIndex + 1, { toTop: true });
+      } else this.toast('已经是最后一章');
       return;
     }
     this.page = p;
