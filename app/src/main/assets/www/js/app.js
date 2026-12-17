@@ -2,16 +2,26 @@
  * app.js — 主控制器：书架、导入、目录、设置、听书面板、路由
  */
 
-import { db, newId, storageInfo } from './db.js?v=1.62';
-import { settings, saveSettings } from './settings.js?v=1.62';
-import { parseFile } from './parser.js?v=1.62';
-import { reader } from './reader.js?v=1.62';
-import { pdfview } from './pdfview.js?v=1.62';
-import { ttsSupported, isNativeApp } from './tts.js?v=1.62';
-import { roleLabel, MALE_POOL, FEMALE_POOL } from './roles.js?v=1.62';
-import { baseOf, pitchOf, slotOf, PITCH_STEPS } from './rolebook.js?v=1.62';
+import { db, newId, storageInfo } from './db.js?v=1.63';
+import { settings, saveSettings } from './settings.js?v=1.63';
+import { parseFile } from './parser.js?v=1.63';
+import { reader } from './reader.js?v=1.63';
+import { pdfview } from './pdfview.js?v=1.63';
+import { ttsSupported, isNativeApp } from './tts.js?v=1.63';
+import { roleLabel, MALE_POOL, FEMALE_POOL } from './roles.js?v=1.63';
+import { baseOf, pitchOf, slotOf, PITCH_STEPS } from './rolebook.js?v=1.63';
 
 const $ = id => document.getElementById(id);
+/** 角色音色池里 7 个普通话音色的显示名（原生音色目录不可用时兜底） */
+const VOICE_LABELS = {
+  'edge:zh-CN-YunxiNeural': '云希',
+  'edge:zh-CN-YunjianNeural': '云健',
+  'edge:zh-CN-YunyangNeural': '云扬',
+  'edge:zh-CN-YunxiaNeural': '云夏',
+  'edge:zh-CN-XiaoyiNeural': '晓伊',
+  'edge:zh-CN-XiaoxuanNeural': '晓萱',
+  'edge:zh-CN-XiaoxiaoNeural': '晓晓',
+};
 const GRADS = [
   'linear-gradient(135deg,#8fa5ff,#4a63d9)',
   'linear-gradient(135deg,#ff9a8b,#e8577a)',
@@ -863,11 +873,111 @@ const app = {
     return [];
   },
 
+  /**
+   * 参与多角色朗读的音色勾选区。
+   * 7 个普通话音色按男女分组，点一下切换「启用/屏蔽」。旁白音色不在此列。
+   * 每组至少保留 1 个，避免把某性别全屏蔽后该性别角色无音色可用。
+   */
+  renderVoicePool() {
+    const box = $('voice-pool');
+    if (!box) return;
+    if (settings.multiRole === false) { box.hidden = true; return; }
+    box.hidden = false;
+    const rp = settings.rolePool;
+    const enabled = {
+      male: rp && Array.isArray(rp.male) ? rp.male : MALE_POOL.slice(),
+      female: rp && Array.isArray(rp.female) ? rp.female : FEMALE_POOL.slice(),
+    };
+    const list = this.voiceCatalog();
+    const label = id => {
+      const hit = list.find(v => v.id === id);
+      return hit ? hit.name : (VOICE_LABELS[id] || id.replace(/^edge:[a-zA-Z-]+-/, '').replace('Neural', ''));
+    };
+    const group = (key, ids, genderName) => {
+      const el = $(key === 'male' ? 'pool-male' : 'pool-female');
+      if (!el) return;
+      el.className = 'pool-group';
+      el.dataset.label = genderName;
+      el.innerHTML = '<div class="pool-chips">' + ids.map(id => {
+        const on = enabled[key].includes(id);
+        return `<button class="pool-chip ${on ? '' : 'off'}" data-pool="${key}" data-id="${escapeHtml(id)}">` +
+          `<b>${escapeHtml(label(id))}</b><span class="pool-x">${on ? '✓' : '×'}</span></button>`;
+      }).join('') + '</div>';
+      el.querySelectorAll('[data-pool]').forEach(btn => {
+        btn.addEventListener('click', () => this.togglePoolVoice(btn.dataset.pool, btn.dataset.id));
+      });
+    };
+    group('male', MALE_POOL, '男声 · 对白里的男性角色');
+    group('female', FEMALE_POOL, '女声 · 对白里的女性角色');
+    const blocked = (MALE_POOL.length - enabled.male.length) + (FEMALE_POOL.length - enabled.female.length);
+    const tip = $('pool-tip');
+    if (tip) tip.textContent = blocked
+      ? `已屏蔽 ${blocked} 个音色；被屏蔽的原有角色会在重排后换用池内音色`
+      : '全部音色参与朗读；取消勾选可屏蔽不喜欢的音色';
+  },
+
+  /** 勾选/屏蔽一个朗读音色：落盘 → 清理旧分配 → 重算 → 重排播放 */
+  togglePoolVoice(gender, id) {
+    const rp = settings.rolePool;
+    const cur = {
+      male: rp && Array.isArray(rp.male) ? rp.male.slice() : MALE_POOL.slice(),
+      female: rp && Array.isArray(rp.female) ? rp.female.slice() : FEMALE_POOL.slice(),
+    };
+    const arr = cur[gender];
+    const at = arr.indexOf(id);
+    if (at >= 0) {
+      if (arr.length <= 1) { this.toast('每组至少保留 1 个音色'); return; }
+      arr.splice(at, 1);
+    } else {
+      const full = gender === 'male' ? MALE_POOL : FEMALE_POOL;
+      // 按默认顺序插回，保证勾选区顺序稳定
+      cur[gender] = full.filter(x => x === id || arr.includes(x));
+    }
+    saveSettings({ rolePool: cur });
+    // 被屏蔽音色若已被角色占用（含音高变体/手动指定），清掉分配让它们换用池内音色
+    this.pruneBlockedVoices(cur);
+    reader.refreshRoles();
+    this.renderRoles();   // 内部会一并刷新音色勾选区
+    this.restartForVoices();
+    const on = cur[gender].includes(id);
+    this.toast(`${on ? '已启用' : '已屏蔽'}「${VOICE_LABELS[id] || id}」`);
+  },
+
+  /** 清理被屏蔽音色在角色档案/手动覆盖里的残留，避免旧分配压过新池 */
+  pruneBlockedVoices(pool) {
+    const allowed = new Set((pool.male || []).concat(pool.female || []));
+    const mandarinPool = new Set(MALE_POOL.concat(FEMALE_POOL));
+    // 只清理「原本属于 7 个普通话音色、但被屏蔽」的分配；用户在别处指定的方言音色不碰
+    const isBlocked = v => {
+      const b = baseOf(v);
+      return mandarinPool.has(b) && !allowed.has(b);
+    };
+    const bk = reader.roleBook();
+    if (bk) {
+      let changed = false;
+      for (const name of Object.keys(bk.chars || {})) {
+        const c = bk.chars[name];
+        if (c && c.v && isBlocked(c.v)) { c.v = ''; c.fx = false; changed = true; }
+      }
+      if (changed) bk.save();
+    }
+    // roleOverrides 里指向被屏蔽音色的手动指定也清掉
+    const ov = settings.roleOverrides || {};
+    const next = {};
+    let ovChanged = false;
+    for (const k of Object.keys(ov)) {
+      if (ov[k] && ov[k] !== 'default' && isBlocked(ov[k])) { ovChanged = true; continue; }
+      next[k] = ov[k];
+    }
+    if (ovChanged) saveSettings({ roleOverrides: next });
+  },
+
   /** 听书面板里的角色列表：点一下换一个音色 */
   renderRoles() {
     const box = $('role-list');
     const tip = $('role-tip');
     if (!box) return;
+    this.renderVoicePool();
     const roles = reader.roles || [];
     if (settings.multiRole === false) { box.hidden = true; box.innerHTML = ''; if (tip) tip.hidden = true; return; }
     if (!roles.length) {
@@ -930,7 +1040,13 @@ const app = {
     const r = roles.find(x => x.name === name);
     if (!r) return;
     const isF = r.gender === 'f';
-    const pool = isF ? FEMALE_POOL : MALE_POOL;
+    // 只轮换用户启用的音色，屏蔽的不参与
+    const rp = settings.rolePool;
+    let pool = isF ? FEMALE_POOL : MALE_POOL;
+    if (rp) {
+      const chosen = rp[isF ? 'female' : 'male'];
+      if (Array.isArray(chosen) && chosen.length) pool = chosen;
+    }
     const cands = [];
     for (const hz of PITCH_STEPS[isF ? 'f' : 'm']) for (const b of pool) cands.push(slotOf(b, hz));
     // 别人（含旁白）已占用的槽不能选，否则一人一音就破了

@@ -2,12 +2,12 @@
  * reader.js — 阅读器核心：章节渲染、进度记录与恢复、目录跳转、朗读联动
  */
 
-import { db, newId } from './db.js?v=1.62';
-import { settings, saveSettings } from './settings.js?v=1.62';
-import { splitSentences } from './parser.js?v=1.62';
-import { Speaker } from './tts.js?v=1.62';
-import { buildVoices } from './roles.js?v=1.62';
-import { roleBookOf } from './rolebook.js?v=1.62';
+import { db, newId } from './db.js?v=1.63';
+import { settings, saveSettings } from './settings.js?v=1.63';
+import { splitSentences } from './parser.js?v=1.63';
+import { Speaker } from './tts.js?v=1.63';
+import { buildVoices } from './roles.js?v=1.63';
+import { roleBookOf } from './rolebook.js?v=1.63';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -604,11 +604,18 @@ export const reader = {
     const book = this.roleBook();
     // 换章要清掉「已投票」标记，否则后面每一章都拿不到新的性别证据
     if (book) book.beginChapter(chapter == null ? this.chapterIndex : chapter);
+    // 参与朗读的音色白名单：用户勾选后只从这些音色里分配角色。
+    // rolePool 为 null（默认）或某性别数组为空时，对应性别回退到各自默认池。
+    const rp = settings.rolePool;
+    const malePool = rp && Array.isArray(rp.male) && rp.male.length ? rp.male : null;
+    const femalePool = rp && Array.isArray(rp.female) && rp.female.length ? rp.female : null;
     return {
       enabled: settings.multiRole !== false,
       narration: this.currentVoiceId(),
       overrides: own,
       book,
+      malePool,
+      femalePool,
     };
   },
 

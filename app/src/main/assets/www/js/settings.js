@@ -18,6 +18,7 @@ export const DEFAULTS = {
   seamless: true,        // 句间无缝连读（原生层提前准备下一句）
   joinShort: true,       // 短句合并朗读（相邻短句凑一段合成，减少换句停顿）
   multiRole: true,       // 多角色朗读（对白自动换音色，旁白用当前音色）
+  rolePool: null,        // 参与多角色朗读的音色白名单 {male:[baseId],female:[baseId]}；null=全部（7 个普通话音色）
   roleOverrides: {},     // { 'bookId|角色名': voiceId } 手动指定的角色音色，按书隔离
   timerMin: 0,
   sortBy: 'recent',       // recent | title | added

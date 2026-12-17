@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=1.62">
+<link rel="stylesheet" href="css/app.css?v=1.63">
 </head>
 <body>
 
@@ -273,6 +273,12 @@
         <div class="set-row">
           <div><div class="set-t">多角色朗读</div><div class="set-d">对白换角色音色，旁白用上面的音色</div></div>
           <label class="switch"><input type="checkbox" id="sw-roles"><i></i></label>
+        </div>
+        <div id="voice-pool" class="voice-pool" hidden>
+          <div class="set-d pool-intro">选择参与多角色朗读的音色，取消勾选即屏蔽（灰色）。旁白音色始终使用上方选定的音色，不在此列。</div>
+          <div class="pool-group" id="pool-male"></div>
+          <div class="pool-group" id="pool-female"></div>
+          <div class="set-d" id="pool-tip"></div>
         </div>
         <div id="role-list" class="role-list" hidden></div>
         <div class="set-d" id="role-tip" hidden></div>
