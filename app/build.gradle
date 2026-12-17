@@ -10,8 +10,8 @@ android {
         applicationId "com.qingyue.reader"
         minSdk 26
         targetSdk 34
-        versionCode 70
-        versionName "1.59.1"
+        versionCode 71
+        versionName "1.59.2"
         // 离线 native 语音引擎（sherpa-onnx）已从 App 移除：它在部分机型上加载即崩溃，
         // 且需要 78MB 模型包。现在只有在线音色 + 系统语音两条路，均不含 native 库。
     }
@@ -53,6 +53,8 @@ android {
 dependencies {
     implementation 'androidx.activity:activity:1.8.0'
     implementation 'androidx.webkit:webkit:1.8.0'
+    // FileProvider（自动更新把下载的 APK 授权给系统安装器）
+    implementation 'androidx.core:core:1.8.0'
     // 在线音色（微软 Edge TTS，WebSocket 流式合成）
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

@@ -2,14 +2,14 @@
  * app.js — 主控制器：书架、导入、目录、设置、听书面板、路由
  */
 
-import { db, newId, storageInfo } from './db.js?v=1.67';
-import { settings, saveSettings } from './settings.js?v=1.67';
-import { parseFile } from './parser.js?v=1.67';
-import { reader } from './reader.js?v=1.67';
-import { pdfview } from './pdfview.js?v=1.67';
-import { ttsSupported, isNativeApp } from './tts.js?v=1.67';
-import { roleLabel, MALE_POOL, FEMALE_POOL, FEMALE_DIALECT_POOL } from './roles.js?v=1.67';
-import { baseOf, pitchOf, slotOf, PITCH_STEPS } from './rolebook.js?v=1.67';
+import { db, newId, storageInfo } from './db.js?v=1.68';
+import { settings, saveSettings } from './settings.js?v=1.68';
+import { parseFile } from './parser.js?v=1.68';
+import { reader } from './reader.js?v=1.68';
+import { pdfview } from './pdfview.js?v=1.68';
+import { ttsSupported, isNativeApp } from './tts.js?v=1.68';
+import { roleLabel, MALE_POOL, FEMALE_POOL, FEMALE_DIALECT_POOL } from './roles.js?v=1.68';
+import { baseOf, pitchOf, slotOf, PITCH_STEPS } from './rolebook.js?v=1.68';
 
 const $ = id => document.getElementById(id);
 /** 角色音色池的显示名（原生音色目录不可用时兜底：7 个普通话 + 4 个方言/台湾/粤语） */
@@ -204,35 +204,93 @@ const app = {
     if (!isNativeApp() || !window.AndroidUpdate || !window.AndroidUpdate.checkUpdate) return;
     const box = $('update-box');
     if (box) box.hidden = false;
-    const btn = $('btn-check-update');
-    if (!silent && btn) { btn.textContent = '检查中…'; btn.disabled = true; }
+    if (!silent) this.setUpdateBtn('检查中…', 'busy');
     if (silent) {
       $('update-title').textContent = '检查更新';
       $('update-detail').textContent = '';
     }
     window.__updateResult = res => {
-      if (btn) { btn.disabled = false; }
       if (!res || !res.ok) {
-        if (!silent) { $('update-title').textContent = '检查失败'; $('update-detail').textContent = '请检查网络后重试'; }
+        if (!silent) {
+          $('update-title').textContent = '检查失败';
+          $('update-detail').textContent = '请检查网络后重试';
+          this.setUpdateBtn('重试', 'check');
+        } else {
+          this.setUpdateBtn('检查更新', 'check');
+        }
         return;
       }
       if (res.hasUpdate) {
+        this._updateInfo = res;
         $('update-title').textContent = '发现新版本 v' + res.remote;
         $('update-detail').textContent = (res.name || '点击查看更新说明').replace(/^轻阅\s*/, '');
-        if (btn) { btn.textContent = '前往下载'; btn.onclick = () => {
-          try { window.AndroidUpdate.openReleasePage(res.page); } catch (e) { this.toast('打开失败，请到 GitHub Releases 下载'); }
-        }; }
-        if (silent) this.toast('发现新版本 v' + res.remote + '，可在「关于」里下载');
+        this.setUpdateBtn('立即更新', 'update');
+        this.bindUpdateCallbacks();
+        if (silent) this.toast('发现新版本 v' + res.remote + '，可在「关于」里直接更新');
       } else {
+        this._updateInfo = null;
         $('update-title').textContent = '已是最新版本';
         $('update-detail').textContent = '当前 v' + (res.local || '?');
-        if (btn) btn.textContent = '检查更新';
+        this.setUpdateBtn('检查更新', 'check');
       }
     };
     try { window.AndroidUpdate.checkUpdate(); }
     catch (e) {
-      if (btn) btn.disabled = false;
-      if (!silent) { $('update-title').textContent = '检查失败'; $('update-detail').textContent = '当前环境不支持检查更新'; }
+      if (!silent) {
+        $('update-title').textContent = '检查失败';
+        $('update-detail').textContent = '当前环境不支持检查更新';
+        this.setUpdateBtn('重试', 'check');
+      }
+    }
+  },
+
+  /** 更新按钮三态：check=检查/重试；update=开始或重试下载；busy=进行中不可点 */
+  setUpdateBtn(text, mode) {
+    const btn = $('btn-check-update');
+    this._updateBtnMode = mode;
+    if (!btn) return;
+    btn.textContent = text;
+    btn.disabled = mode === 'busy';
+  },
+
+  /** 绑定原生下载/安装回调（发现新版本时挂上，避免残留旧 res） */
+  bindUpdateCallbacks() {
+    window.__updateProgress = pct => {
+      if (pct >= 100) { this.setUpdateBtn('下载完成', 'busy'); return; }
+      this.setUpdateBtn(pct >= 0 ? '下载中 ' + pct + '%' : '下载中…', 'busy');
+      $('update-detail').textContent = '正在下载安装包，完成后自动打开系统安装界面';
+    };
+    window.__updateNeedPermission = () => {
+      this.setUpdateBtn('等待授权…', 'busy');
+      $('update-detail').textContent = '请在设置中允许本应用「安装未知应用」，返回后自动继续下载';
+    };
+    window.__updateDownloaded = () => {
+      this.setUpdateBtn('正在安装…', 'busy');
+      $('update-detail').textContent = '安装包已下载，按系统弹窗提示完成安装即可';
+      this.toast('安装包已下载，请按系统提示安装');
+    };
+    window.__updateFail = msg => {
+      this.setUpdateBtn('重试下载', 'update');
+      $('update-detail').textContent = '自动更新失败：' + (msg || '请稍后重试');
+      this.toast(msg || '自动更新失败');
+    };
+  },
+
+  /** 点「立即更新」：原生下载 APK 并拉起安装；拿不到直链时退回浏览器发布页 */
+  startUpdate() {
+    const res = this._updateInfo;
+    if (!res) return;
+    if (!window.AndroidUpdate || !window.AndroidUpdate.downloadAndInstall || !res.apk) {
+      try { window.AndroidUpdate.openReleasePage(res.page); }
+      catch (e) { this.toast('打开失败，请到 GitHub Releases 手动下载'); }
+      return;
+    }
+    this.setUpdateBtn('准备下载…', 'busy');
+    $('update-detail').textContent = '正在连接下载服务器…';
+    try { window.AndroidUpdate.downloadAndInstall(res.apk, res.apkSize || 0); }
+    catch (e) {
+      this.setUpdateBtn('重试下载', 'update');
+      $('update-detail').textContent = '自动更新失败：' + (e && e.message ? e.message : '环境不支持自动下载');
     }
   },
 
@@ -1221,7 +1279,11 @@ const app = {
       }
       this.openSheet('sheet-about');
     });
-    $('btn-check-update').addEventListener('click', () => this.checkUpdate(false));
+    $('btn-check-update').addEventListener('click', () => {
+      if (this._updateBtnMode === 'update') { this.startUpdate(); return; }
+      if (this._updateBtnMode === 'busy') return;
+      this.checkUpdate(false);
+    });
     $('btn-sort').addEventListener('click', () => {
       const order = ['recent', 'title', 'added'];
       saveSettings({ sortBy: order[(order.indexOf(settings.sortBy) + 1) % order.length] });

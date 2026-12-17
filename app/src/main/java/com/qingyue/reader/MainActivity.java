@@ -58,6 +58,7 @@ public class MainActivity extends ComponentActivity {
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private NativeTTS nativeTTS;
+    private UpdateBridge updateBridge;
     private long lastBackPress = 0;
     private boolean crashShown = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -487,7 +488,8 @@ public class MainActivity extends ComponentActivity {
         nativeTTS = new NativeTTS(this, webView);
         webView.addJavascriptInterface(nativeTTS, "AndroidTTS");
         webView.addJavascriptInterface(fileBridge, "AndroidFile");
-        webView.addJavascriptInterface(new UpdateBridge(this, webView), "AndroidUpdate");
+        updateBridge = new UpdateBridge(this, webView);
+        webView.addJavascriptInterface(updateBridge, "AndroidUpdate");
 
         // 一律重新加载入口页。
         // 不用 restoreState 的原因：渲染进程被系统回收后，保存的 WebView 状态对应的进程已不存在，
@@ -547,6 +549,8 @@ public class MainActivity extends ComponentActivity {
         }
         // 回到前台时同步一次朗读进度（后台期间网页可能没收到回调）
         if (nativeTTS != null) nativeTTS.notifyPageReady();
+        // 从「安装未知应用」授权页返回：已授权则继续下载更新包
+        if (updateBridge != null) updateBridge.onResume();
     }
 
     @Override

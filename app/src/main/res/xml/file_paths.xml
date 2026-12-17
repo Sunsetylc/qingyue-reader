@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自动更新安装包的共享路径：优先外部私有目录 Download/，兜底内部 files/update/ -->
+<paths>
+    <external-files-path name="downloads" path="Download/" />
+    <files-path name="update" path="update/" />
+</paths>
