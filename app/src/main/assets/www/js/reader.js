@@ -2,12 +2,12 @@
  * reader.js — 阅读器核心：章节渲染、进度记录与恢复、目录跳转、朗读联动
  */
 
-import { db, newId } from './db.js?v=1.65';
-import { settings, saveSettings } from './settings.js?v=1.65';
-import { splitSentences } from './parser.js?v=1.65';
-import { Speaker } from './tts.js?v=1.65';
-import { buildVoices } from './roles.js?v=1.65';
-import { roleBookOf } from './rolebook.js?v=1.65';
+import { db, newId } from './db.js?v=1.66';
+import { settings, saveSettings } from './settings.js?v=1.66';
+import { splitSentences } from './parser.js?v=1.66';
+import { Speaker } from './tts.js?v=1.66';
+import { buildVoices } from './roles.js?v=1.66';
+import { roleBookOf } from './rolebook.js?v=1.66';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -946,7 +946,13 @@ export const reader = {
       if (!this.hasLayout()) { await new Promise(r => setTimeout(r, 16)); continue; }
       this._navLockUntil = Date.now() + 400;
       const max = sc.scrollHeight - sc.clientHeight;
-      if (max <= 0) { await new Promise(r => setTimeout(r, 16)); continue; }
+      // 内容不足一屏（短章）：没有任何可滚动量，当前位置就是唯一位置（章首即章末）。
+      // 旧实现这里 continue 空转到 4 秒超时并判失败，连带重试 2 次、期间换章锁不放开；
+      // 回上一章末尾进到短章时（toEnd 的 ratio=1 永远到不了）就会卡住 10 秒以上。
+      if (max <= 0) {
+        this._diagPush('到位 短章无需滚动 top=' + Math.round(sc.scrollTop));
+        return true;
+      }
       const el = block > 0 ? this.spans[block] : null;
       let y = 0;
       if (el) {
