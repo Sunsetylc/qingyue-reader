@@ -15,8 +15,8 @@ import java.util.List;
  * 启动时清一次旧的，运行期每写 32 个文件再清一次。
  */
 final class TtsCache {
-    /** 最多保留的文件数（约 15~25MB） */
-    static final int MAX_FILES = 400;
+    /** 最多保留的文件数：裁剪后的 WAV 约 200KB/段，120 个约 25MB */
+    static final int MAX_FILES = 120;
     /** 超过这个天数的直接删 */
     static final long MAX_AGE_MS = 14L * 24 * 3600 * 1000;
 

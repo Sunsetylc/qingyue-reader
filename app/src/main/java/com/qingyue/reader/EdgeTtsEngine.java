@@ -203,7 +203,8 @@ public class EdgeTtsEngine {
     /* ===================== 预合成缓存 ===================== */
 
     private static String cacheKey(String text, String voice, float rate) {
-        return voice + "|" + Math.round(rate * 100f) + "|"
+        // v2：裁剪首尾静音后的 WAV 缓存与旧版未裁剪的 MP3 缓存隔离，避免旧缓存命中后仍然顿
+        return "v2|" + voice + "|" + Math.round(rate * 100f) + "|"
                 + Integer.toHexString(text.hashCode()) + "|" + text.length();
     }
 
@@ -215,8 +216,17 @@ public class EdgeTtsEngine {
      * 内容寻址的缓存文件：同名 = 同文本同音色同语速，天然可以跨会话复用。
      * 旧版按「代际 + 序号」命名，播完就删，等于每次重听都要重新合成一遍。
      */
-    private File cacheFile(String key) {
-        return new File(ctx.getCacheDir(), "edge_tts_c" + Integer.toHexString(key.hashCode()) + ".mp3");
+    private File cacheFile(String key, String ext) {
+        return new File(ctx.getCacheDir(), "edge_tts_c" + Integer.toHexString(key.hashCode()) + ext);
+    }
+
+    /** 优先取裁剪后的 WAV，其次取裁剪失败时保留的原始 MP3 */
+    private File findCache(String key) {
+        File w = cacheFile(key, ".wav");
+        if (w.exists() && w.length() > 512) return w;
+        File m = cacheFile(key, ".mp3");
+        if (m.exists() && m.length() > 512) return m;
+        return null;
     }
 
     /**
@@ -231,8 +241,8 @@ public class EdgeTtsEngine {
         final String key = cacheKey(clean, v, rate);
         if (ready.containsKey(key)) return;
         // 磁盘上已经有这一段（上次听过 / 刚预取完）：直接登记进索引，不再发请求
-        final File cf = cacheFile(key);
-        if (cf.exists() && cf.length() > 512) { ready.put(key, cf); return; }
+        final File cf = findCache(key);
+        if (cf != null) { ready.put(key, cf); return; }
         if (!inflight.add(key)) return;
         final int my = pseq.get();
         try {
@@ -449,8 +459,8 @@ public class EdgeTtsEngine {
         File f = ready.get(key);
         if (f != null && f.exists() && f.length() > 512) return f;
         if (f != null) ready.remove(key);                       // 索引失效，清掉
-        final File cf = cacheFile(key);
-        if (cf.exists() && cf.length() > 512) {
+        final File cf = findCache(key);
+        if (cf != null) {
             ready.put(key, cf);
             return cf;
         }
@@ -473,16 +483,24 @@ public class EdgeTtsEngine {
      * 改名（Linux rename）是原子的，谁后完成谁生效，永远不会出现坏文件。
      */
     private File writeAtomically(byte[] mp3, String key) {
-        final File dst = cacheFile(key);
+        final File mp3Dst = cacheFile(key, ".mp3");
+        final File wavDst = cacheFile(key, ".wav");
         final File tmp = new File(ctx.getCacheDir(),
                 "edge_tts_tmp" + Integer.toHexString(key.hashCode()) + "_" + System.nanoTime() + ".mp3");
         try {
             try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(mp3); }
-            if (!tmp.renameTo(dst)) {
-                try (FileOutputStream out = new FileOutputStream(dst)) { out.write(mp3); }
+            if (!tmp.renameTo(mp3Dst)) {
+                try (FileOutputStream out = new FileOutputStream(mp3Dst)) { out.write(mp3); }
                 deleteQuiet(tmp);
             }
-            return dst;
+            // 裁掉 MP3 自带首尾静音并写成 WAV；解码失败则保留原 MP3，保证朗读不中断
+            if (SilenceTrimmer.trimMp3ToWav(mp3Dst, wavDst)
+                    && wavDst.exists() && wavDst.length() > 44) {
+                deleteQuiet(mp3Dst);
+                return wavDst;
+            }
+            deleteQuiet(wavDst);
+            return mp3Dst;
         } catch (Throwable t) {
             deleteQuiet(tmp);
             return null;
@@ -816,7 +834,7 @@ public class EdgeTtsEngine {
     }
 
     /** 预热轮询次数上限：8 次 × 250~400ms ≈ 2.4 秒，足够覆盖一次慢合成 */
-    private static final int NEXT_TRIES_MAX = 8;
+    private static final int NEXT_TRIES_MAX = 16;
 
     /**
      * 把下一句 prepare 好放在 nxt 里等接棒。

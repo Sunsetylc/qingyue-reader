@@ -1209,10 +1209,10 @@ public class NativeTTS {
      * 遇到对话体那种七八个字的短句，一句一两秒就要换一次，顿挫非常明显。
      * 这里把相邻短句凑成一个「朗读单元」一次合成播放，句间只剩音频自身的停顿。
      * 队列结构不变（仍按句索引），单元内高亮按字数比例随时间轴推进。 */
-    private static final int UNIT_TARGET = 34;        // 目标字数：凑到这么多就停
-    private static final int UNIT_MAX_SENT = 5;       // 一个单元最多几句
-    private static final int UNIT_MAX_CHARS = 120;    // 单次合成上限，避免长段合成过慢
-    private static final int PREFETCH_DEPTH = 4;      // 提前合成的单元数（v1.35 由 3 提到 4）
+    private static final int UNIT_TARGET = 70;        // 目标字数：凑到这么多就停（减少单元边界停顿）
+    private static final int UNIT_MAX_SENT = 8;       // 一个单元最多几句
+    private static final int UNIT_MAX_CHARS = 180;    // 单次合成上限，避免长段合成过慢
+    private static final int PREFETCH_DEPTH = 6;      // 提前合成的单元数（扛住网络抖动）
 
     /** 短句合并开关（关闭即退回一句一合成，v1.29 行为） */
     private volatile boolean joinShort = true;
