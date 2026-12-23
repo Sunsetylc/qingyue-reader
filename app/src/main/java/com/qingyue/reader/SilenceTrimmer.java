@@ -5,6 +5,7 @@ import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
@@ -55,6 +56,7 @@ final class SilenceTrimmer {
 
             ByteBuffer[] inBufs = codec.getInputBuffers();
             ByteBuffer[] outBufs = codec.getOutputBuffers();
+            MediaFormat outFmt = null;
             final ByteArrayOutputStream pcm = new ByteArrayOutputStream();
             final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean eos = false;
@@ -75,6 +77,7 @@ final class SilenceTrimmer {
                 }
                 int outIdx = codec.dequeueOutputBuffer(info, 100_000L);
                 if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    outFmt = codec.getOutputFormat();
                     outBufs = codec.getOutputBuffers();
                     continue;
                 }
@@ -98,10 +101,14 @@ final class SilenceTrimmer {
             }
             if (!eos || pcm.size() < 4000) return false;
 
-            Integer encoding = fmt.getInteger(MediaFormat.KEY_PCM_ENCODING);
-            if (encoding == null || encoding != AudioFormat.ENCODING_PCM_16BIT) return false;
-            int sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-            int channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+            // 解码后的 PCM 参数要从输出格式取；输入格式是压缩 MP3，通常没有 PCM_ENCODING
+            final MediaFormat pcmFmt = outFmt != null ? outFmt : fmt;
+            Integer encoding = pcmFmt.getInteger(MediaFormat.KEY_PCM_ENCODING);
+            if (encoding != null && encoding != AudioFormat.ENCODING_PCM_16BIT) return false;
+            int sampleRate = pcmFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+            int channels = pcmFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+            if (sampleRate <= 0) sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+            if (channels <= 0) channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
             if (sampleRate <= 0 || channels <= 0 || channels > 2) return false;
 
             byte[] raw = pcm.toByteArray();
